@@ -1,0 +1,197 @@
+{
+  "lab": "Threat Detection & Incident Triage Lab",
+  "framework_version": "ATT&CK v14",
+  "last_updated": "2024-01",
+  "description": "MITRE ATT&CK technique mappings for all detections implemented in this lab.",
+  "detections": [
+    {
+      "detection_id": "LAB-001",
+      "detection_name": "Brute Force Login Attempt",
+      "splunk_rule": "RULE 1",
+      "simulation_script": "scripts/simulate_brute_force.py",
+      "tactic": "Credential Access",
+      "technique_id": "T1110",
+      "technique_name": "Brute Force",
+      "sub_technique_id": "T1110.001",
+      "sub_technique_name": "Password Guessing",
+      "severity": "High",
+      "data_sources": ["Windows Security Event 4625", "Windows Security Event 4771"],
+      "detection_logic": "5 or more failed logon events from the same host within a 5-minute window",
+      "false_positive_scenarios": [
+        "Locked-out user repeatedly entering wrong password",
+        "Application with misconfigured credentials",
+        "Legacy authentication protocols (NTLM retries)"
+      ],
+      "triage_steps": [
+        "Identify the source IP and username(s) involved",
+        "Check whether any login eventually succeeded (Event 4624)",
+        "Review time of day — after-hours activity increases suspicion",
+        "Determine if the source IP is internal or external",
+        "Check whether the targeted accounts are privileged",
+        "Interview the account owner if internal"
+      ],
+      "remediation": [
+        "Lock out accounts with confirmed unauthorized access",
+        "Block the source IP at the perimeter firewall",
+        "Enable MFA for targeted accounts",
+        "Reset passwords for affected accounts"
+      ]
+    },
+    {
+      "detection_id": "LAB-002",
+      "detection_name": "PowerShell Encoded Command Execution",
+      "splunk_rule": "RULE 2",
+      "simulation_script": "scripts/simulate_powershell.py",
+      "tactic": "Execution",
+      "technique_id": "T1059",
+      "technique_name": "Command and Scripting Interpreter",
+      "sub_technique_id": "T1059.001",
+      "sub_technique_name": "PowerShell",
+      "severity": "High",
+      "data_sources": ["Sysmon Event ID 1 (Process Create)"],
+      "detection_logic": "PowerShell launched with -EncodedCommand, -enc, -nop, -ep bypass, or -windowstyle hidden flags",
+      "false_positive_scenarios": [
+        "Legitimate admin scripts using encoding for special characters",
+        "SCCM or Intune management scripts",
+        "Some monitoring agents that use PS internally"
+      ],
+      "triage_steps": [
+        "Decode the base64 payload and analyze the plaintext command",
+        "Identify the parent process that launched PowerShell",
+        "Check for outbound network connections from the PS process (Sysmon Event 3)",
+        "Review whether any files were written to disk (Sysmon Event 11)",
+        "Correlate with user login activity around the same time"
+      ],
+      "remediation": [
+        "Block encoded PowerShell execution via AppLocker or WDAC",
+        "Enable PowerShell Script Block Logging (Event 4104)",
+        "Implement Constrained Language Mode for non-admins",
+        "Isolate endpoint if active malicious payload confirmed"
+      ]
+    },
+    {
+      "detection_id": "LAB-003",
+      "detection_name": "Suspicious Child Process from Office Application",
+      "splunk_rule": "RULE 3",
+      "simulation_script": null,
+      "tactic": "Initial Access",
+      "technique_id": "T1566",
+      "technique_name": "Phishing",
+      "sub_technique_id": "T1566.001",
+      "sub_technique_name": "Spearphishing Attachment",
+      "severity": "Critical",
+      "data_sources": ["Sysmon Event ID 1 (Process Create)"],
+      "detection_logic": "cmd.exe, PowerShell, or scripting engine spawned by Word, Excel, PowerPoint, or Outlook",
+      "false_positive_scenarios": [
+        "Legitimate macros in approved business documents",
+        "PDF converters or document processors spawning shell commands"
+      ],
+      "triage_steps": [
+        "Identify the document that was open when the child process spawned",
+        "Hash the document and check against VirusTotal",
+        "Check for macro content in the document",
+        "Trace network connections made by the child process",
+        "Determine if this spread to other endpoints (lateral movement check)"
+      ],
+      "remediation": [
+        "Quarantine the endpoint immediately",
+        "Block the document hash at email gateway",
+        "Disable macros organization-wide (or restrict to signed only)",
+        "Run a full AV and EDR scan on the affected host"
+      ]
+    },
+    {
+      "detection_id": "LAB-004",
+      "detection_name": "LSASS Memory Access (Credential Dumping)",
+      "splunk_rule": "RULE 4",
+      "simulation_script": null,
+      "tactic": "Credential Access",
+      "technique_id": "T1003",
+      "technique_name": "OS Credential Dumping",
+      "sub_technique_id": "T1003.001",
+      "sub_technique_name": "LSASS Memory",
+      "severity": "Critical",
+      "data_sources": ["Sysmon Event ID 10 (Process Access)"],
+      "detection_logic": "Non-system process opens LSASS with read/all access flags (0x1010, 0x1410, etc.)",
+      "false_positive_scenarios": [
+        "AV/EDR products performing memory scans",
+        "Crash dump utilities (WER, procdump for legit purposes)",
+        "Some backup agents"
+      ],
+      "triage_steps": [
+        "Identify the source process accessing LSASS",
+        "Verify whether the source process is a known/authorized tool",
+        "Check the digital signature of the source executable",
+        "Look for subsequent credential use from unusual hosts",
+        "Check for any NTLM or Kerberos tickets issued after the event"
+      ],
+      "remediation": [
+        "Enable Credential Guard to protect LSASS",
+        "Isolate the endpoint immediately",
+        "Reset all domain account passwords as a precaution",
+        "Enable RunAsPPL for LSASS protection"
+      ]
+    },
+    {
+      "detection_id": "LAB-005",
+      "detection_name": "Registry Run Key Persistence",
+      "splunk_rule": "RULE 5",
+      "simulation_script": null,
+      "tactic": "Persistence",
+      "technique_id": "T1547",
+      "technique_name": "Boot or Logon Autostart Execution",
+      "sub_technique_id": "T1547.001",
+      "sub_technique_name": "Registry Run Keys / Startup Folder",
+      "severity": "Medium",
+      "data_sources": ["Sysmon Event ID 12 (Registry Create)", "Sysmon Event ID 13 (Registry Set)"],
+      "detection_logic": "Non-standard process writes to HKLM or HKCU Run/RunOnce registry keys",
+      "false_positive_scenarios": [
+        "Software installation adding legitimate autostart entries",
+        "IT management tools (PDQ, SCCM) deploying software"
+      ],
+      "triage_steps": [
+        "Identify the value written and the executable it points to",
+        "Check the executable's hash, signature, and file path",
+        "Determine what process created the registry entry",
+        "Verify whether the autostart executable is known-good",
+        "Review other events on the host around the same time"
+      ],
+      "remediation": [
+        "Remove the malicious registry entry",
+        "Delete any associated malicious executables",
+        "Conduct full host triage to identify other persistence mechanisms",
+        "Reimage if confirmed compromise"
+      ]
+    },
+    {
+      "detection_id": "LAB-006",
+      "detection_name": "Certutil LOLBin Abuse",
+      "splunk_rule": "RULE 8",
+      "simulation_script": "scripts/simulate_process_abuse.py",
+      "tactic": "Defense Evasion",
+      "technique_id": "T1105",
+      "technique_name": "Ingress Tool Transfer",
+      "sub_technique_id": null,
+      "sub_technique_name": null,
+      "severity": "High",
+      "data_sources": ["Sysmon Event ID 1 (Process Create)"],
+      "detection_logic": "certutil.exe launched with -urlcache, -decode, or -decodehex flags",
+      "false_positive_scenarios": [
+        "PKI administrators legitimately using certutil for certificate management",
+        "IT scripts using certutil for base64 operations"
+      ],
+      "triage_steps": [
+        "Review the full command line arguments",
+        "Identify what file was decoded or downloaded",
+        "Check the parent process that launched certutil",
+        "Hash any output files and check VirusTotal",
+        "Check for subsequent execution of the decoded file"
+      ],
+      "remediation": [
+        "Block certutil.exe access for non-admin users via AppLocker",
+        "Delete any files downloaded or decoded by certutil",
+        "Quarantine and re-image if malicious payload confirmed"
+      ]
+    }
+  ]
+}

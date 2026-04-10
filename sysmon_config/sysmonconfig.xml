@@ -1,0 +1,195 @@
+<!--
+  Sysmon Configuration - Threat Detection Lab
+  Based on SwiftOnSecurity sysmon-config with lab-specific additions.
+  Captures: process creation, network connections, file creation, registry events,
+  pipe creation, WMI events, and more.
+
+  Deploy: sysmon64.exe -accepteula -i sysmonconfig.xml
+  Update:  sysmon64.exe -c sysmonconfig.xml
+-->
+
+<Sysmon schemaversion="4.82">
+  <HashAlgorithms>md5,sha256,IMPHASH</HashAlgorithms>
+  <CheckRevocation/>
+
+  <EventFiltering>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 1: Process Creation                                      -->
+    <!-- ================================================================ -->
+    <RuleGroup name="ProcessCreate" groupRelation="or">
+      <ProcessCreate onmatch="include">
+
+        <!-- Suspicious parent-child process relationships -->
+        <Rule name="Suspicious_Office_Child" groupRelation="and">
+          <ParentImage condition="contains any">winword.exe,excel.exe,powerpnt.exe,outlook.exe</ParentImage>
+          <Image condition="contains any">cmd.exe,powershell.exe,wscript.exe,cscript.exe,mshta.exe</Image>
+        </Rule>
+
+        <!-- PowerShell with encoded commands (T1059.001) -->
+        <Rule name="PowerShell_Encoded">
+          <CommandLine condition="contains any">-EncodedCommand,-enc ,-e ,-ep bypass,-nop,-windowstyle hidden</CommandLine>
+        </Rule>
+
+        <!-- Credential dumping tools (T1003) -->
+        <Rule name="Credential_Tools">
+          <Image condition="contains any">mimikatz,procdump,lsass</Image>
+        </Rule>
+
+        <!-- Remote access and lateral movement tools (T1570) -->
+        <Rule name="Remote_Tools">
+          <Image condition="contains any">psexec,psexesvc,paexec,remcom</Image>
+        </Rule>
+
+        <!-- Suspicious LOLBins usage -->
+        <Rule name="LOLBins">
+          <Image condition="contains any">regsvr32.exe,rundll32.exe,msiexec.exe,certutil.exe,bitsadmin.exe</Image>
+          <CommandLine condition="contains any">http,ftp,/transfer,decode,/urlcache</CommandLine>
+        </Rule>
+
+        <!-- Scripting engines -->
+        <Rule name="Scripting_Engines">
+          <Image condition="contains any">wscript.exe,cscript.exe,mshta.exe</Image>
+        </Rule>
+
+        <!-- Net commands for discovery (T1087, T1069) -->
+        <Rule name="Net_Discovery">
+          <Image condition="end with">net.exe</Image>
+          <CommandLine condition="contains any">user,localgroup,group,accounts,share,view</CommandLine>
+        </Rule>
+
+      </ProcessCreate>
+    </RuleGroup>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 3: Network Connection                                    -->
+    <!-- ================================================================ -->
+    <RuleGroup name="NetworkConnect" groupRelation="or">
+      <NetworkConnect onmatch="include">
+
+        <!-- Common C2 ports -->
+        <Rule name="Suspicious_Outbound_Ports">
+          <DestinationPort condition="is any">4444,4445,1337,31337,8080,8443,9001,9002</DestinationPort>
+        </Rule>
+
+        <!-- Powershell making network connections (unusual) -->
+        <Rule name="PS_Network">
+          <Image condition="end with">powershell.exe</Image>
+          <Initiated condition="is">true</Initiated>
+        </Rule>
+
+        <!-- Scripting engines making connections -->
+        <Rule name="Script_Network">
+          <Image condition="contains any">wscript.exe,cscript.exe,mshta.exe</Image>
+        </Rule>
+
+      </NetworkConnect>
+    </RuleGroup>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 7: Image Loaded (DLL Load)                              -->
+    <!-- ================================================================ -->
+    <RuleGroup name="ImageLoad" groupRelation="or">
+      <ImageLoad onmatch="include">
+
+        <!-- Credential access via LSASS-related DLLs (T1003) -->
+        <Rule name="LSASS_DLL">
+          <ImageLoaded condition="contains any">wce_kerberos.dll,wce_krb5.dll,wce_ntlm.dll</ImageLoaded>
+        </Rule>
+
+        <!-- Suspicious DLL load from temp paths -->
+        <Rule name="Temp_DLL_Load">
+          <ImageLoaded condition="contains any">\Temp\,\AppData\Roaming\,\AppData\Local\Temp\</ImageLoaded>
+          <ImageLoaded condition="end with">.dll</ImageLoaded>
+        </Rule>
+
+      </ImageLoad>
+    </RuleGroup>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 8: CreateRemoteThread                                   -->
+    <!-- ================================================================ -->
+    <RuleGroup name="CreateRemoteThread" groupRelation="or">
+      <CreateRemoteThread onmatch="include">
+        <!-- Any remote thread injection is suspicious -->
+        <Rule name="Remote_Thread_Injection">
+          <TargetImage condition="contains any">lsass.exe,winlogon.exe,svchost.exe</TargetImage>
+        </Rule>
+      </CreateRemoteThread>
+    </RuleGroup>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 10: Process Access (LSASS Reads)                       -->
+    <!-- ================================================================ -->
+    <RuleGroup name="ProcessAccess" groupRelation="or">
+      <ProcessAccess onmatch="include">
+        <!-- LSASS memory read - credential dumping indicator (T1003.001) -->
+        <Rule name="LSASS_Read">
+          <TargetImage condition="end with">lsass.exe</TargetImage>
+          <GrantedAccess condition="contains any">0x1010,0x1410,0x147a,0x143a</GrantedAccess>
+        </Rule>
+      </ProcessAccess>
+    </RuleGroup>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 11: File Creation                                       -->
+    <!-- ================================================================ -->
+    <RuleGroup name="FileCreate" groupRelation="or">
+      <FileCreate onmatch="include">
+
+        <!-- Suspicious file drops in temp/startup locations -->
+        <Rule name="Suspicious_File_Drop">
+          <TargetFilename condition="contains any">
+            \Startup\,\Start Menu\Programs\Startup\,
+            \AppData\Roaming\Microsoft\Windows\Start Menu\
+          </TargetFilename>
+        </Rule>
+
+        <!-- Script files written to disk -->
+        <Rule name="Script_Drop">
+          <TargetFilename condition="end with">.ps1,.bat,.vbs,.js,.hta</TargetFilename>
+          <TargetFilename condition="contains any">\Temp\,\AppData\</TargetFilename>
+        </Rule>
+
+      </FileCreate>
+    </RuleGroup>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 12/13: Registry Events                                  -->
+    <!-- ================================================================ -->
+    <RuleGroup name="RegistryEvent" groupRelation="or">
+      <RegistryEvent onmatch="include">
+
+        <!-- Persistence via Run keys (T1547.001) -->
+        <Rule name="Run_Key_Persistence">
+          <TargetObject condition="contains any">
+            \CurrentVersion\Run,\CurrentVersion\RunOnce,
+            \CurrentVersion\RunServices,\CurrentVersion\RunServicesOnce
+          </TargetObject>
+        </Rule>
+
+        <!-- UAC bypass registry keys -->
+        <Rule name="UAC_Bypass_Registry">
+          <TargetObject condition="contains any">
+            \Classes\ms-settings\shell\open\command,
+            \Classes\mscfile\shell\open\command
+          </TargetObject>
+        </Rule>
+
+      </RegistryEvent>
+    </RuleGroup>
+
+    <!-- ================================================================ -->
+    <!-- Event ID 22: DNS Query                                           -->
+    <!-- ================================================================ -->
+    <RuleGroup name="DnsQuery" groupRelation="or">
+      <DnsQuery onmatch="include">
+        <!-- PowerShell or scripting engines performing DNS lookups -->
+        <Rule name="Script_DNS">
+          <Image condition="contains any">powershell.exe,wscript.exe,cscript.exe,mshta.exe</Image>
+        </Rule>
+      </DnsQuery>
+    </RuleGroup>
+
+  </EventFiltering>
+</Sysmon>
